@@ -8,6 +8,7 @@ from typing import Any
 
 from app.services.base import BaseModuleService
 from app.store import store
+from app.threshold_settings import ThresholdSnapshot, capture_prediction_snapshot
 
 
 def _tokenize(text: str) -> Counter:
@@ -37,17 +38,6 @@ def _cosine_sim(a: dict[str, float], b: dict[str, float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
-def _get_threshold(param_name: str, default: float) -> float:
-    """从阈值配置模块读取配置值，未配置时使用默认值。"""
-    for row in store.rows("threshold"):
-        if row.get("参数名称") == param_name and row.get("status") == "已确认":
-            try:
-                return float(row.get("当前阈值", default))
-            except (ValueError, TypeError):
-                return default
-    return default
-
-
 class IntentPredictService(BaseModuleService):
     MODULE = "intent_predict"
     ENTITY = "预测结果"
@@ -61,9 +51,15 @@ class IntentPredictService(BaseModuleService):
 
     def predict_intent(self, text: str) -> dict[str, Any]:
         """对咨询文本执行 TF-IDF 意图分类，返回预测分类、置信度分数、参考样本。"""
+        # 判断开始即抓取只读参数快照：此后阈值再发布、配置页再刷新，
+        # 都不改变本次预测实际使用的参数出处。
+        snapshot = capture_prediction_snapshot()
         text = text.strip()
         if len(text) < 2:
-            return {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True}
+            return self._with_snapshot(
+                {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True},
+                snapshot,
+            )
 
         # 收集所有已确认的意图类别及其关键词
         categories = [
@@ -71,7 +67,10 @@ class IntentPredictService(BaseModuleService):
             if row.get("status") == "已确认" and row.get("启用状态") == "已启用"
         ]
         if not categories:
-            return {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True}
+            return self._with_snapshot(
+                {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True},
+                snapshot,
+            )
 
         # 收集已确认关键词库
         keywords = [
@@ -120,7 +119,10 @@ class IntentPredictService(BaseModuleService):
                     examples.append((corrected, reason))
 
         if not examples:
-            return {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True}
+            return self._with_snapshot(
+                {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True},
+                snapshot,
+            )
 
         # TF-IDF 计算
         documents = [_tokenize(sample) for _, sample in examples]
@@ -140,25 +142,37 @@ class IntentPredictService(BaseModuleService):
 
         ranked = sorted(scores, key=lambda lbl: scores[lbl][0], reverse=True)
         if not ranked:
-            return {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True}
+            return self._with_snapshot(
+                {"预测分类": None, "置信度分数": 0.0, "参考样本": None, "需人工复核": True},
+                snapshot,
+            )
 
         best_label = ranked[0]
         best_score, best_sample = scores[best_label]
         runner_up_score = scores[ranked[1]][0] if len(ranked) > 1 else 0.0
 
-        # 从阈值配置读取判断标准
-        min_conf = _get_threshold("min_confidence", 0.15)
-        margin = _get_threshold("confidence_margin", 0.05)
+        # 判停参数从本次快照读取，与阈值配置页共用同一份读法和缺省处理。
+        min_conf = snapshot.value("min_confidence")
+        margin = snapshot.value("confidence_margin")
         certain = best_score >= min_conf and best_score - runner_up_score >= margin
 
-        return {
-            "预测分类": best_label if certain else f"{best_label}(低置信度)",
-            "置信度分数": round(best_score, 4),
-            "参考样本": best_sample,
-            "需人工复核": not certain,
-            "备选分类": ranked[1] if len(ranked) > 1 else None,
-            "备选分数": round(runner_up_score, 4) if len(ranked) > 1 else 0.0,
-        }
+        return self._with_snapshot(
+            {
+                "预测分类": best_label if certain else f"{best_label}(低置信度)",
+                "置信度分数": round(best_score, 4),
+                "参考样本": best_sample,
+                "需人工复核": not certain,
+                "备选分类": ranked[1] if len(ranked) > 1 else None,
+                "备选分数": round(runner_up_score, 4) if len(ranked) > 1 else 0.0,
+            },
+            snapshot,
+        )
+
+    @staticmethod
+    def _with_snapshot(result: dict[str, Any], snapshot: ThresholdSnapshot) -> dict[str, Any]:
+        """把本次实际使用的判停参数及出处附到预测结果上，供分流判例回执核对。"""
+        result["阈值依据"] = snapshot.to_dict()
+        return result
 
     def compute_model_stats(self) -> dict[str, Any]:
         """基于已确认的预测结果和人工复核计算模型统计数据。"""

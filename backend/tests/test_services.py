@@ -1,69 +1,36 @@
 """Tests for intent classification pipeline: inquiry -> intent_predict -> human_review -> feedback loop."""
-import os
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def isolated_store():
-    """Use a temporary sqlite database, reimport app modules."""
-    with tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False) as tf:
-        db_path = tf.name
-    os.environ["WORKBENCH_DB"] = db_path
-    for mod in [k for k in list(sys.modules) if k.startswith("app")]:
-        del sys.modules[mod]
-    yield
-    try:
-        os.unlink(db_path)
-    except OSError:
-        pass
-    triage = os.path.join(os.path.dirname(db_path), "triage.sqlite3")
-    try:
-        os.unlink(triage)
-    except OSError:
-        pass
-
-
-def _seed_row(module: str, **fields):
-    """Append a row to a module, persisting via edit context."""
-    from app.store import store
-    with store.edit(module):
-        rows = store.rows(module)
-        nid = max((int(r.get("id", 0)) for r in rows), default=0) + 1
-        entry = {"id": nid, "pending": False, "abnormal": False}
-        entry.update(fields)
-        rows.append(entry)
-    return nid
+from tests.helpers import seed_row  # noqa: E402,F401
+import pytest  # noqa: E402
 
 
 class TestTFIDFClassification:
 
     def test_predict_with_matching_keywords(self, isolated_store):
         from app.services.intent_predict import IntentPredictService
-        _seed_row("category", 类别名称="播放体验", 关键词集="播放,视频,音频,卡顿,缓冲,字幕",
+        seed_row("category", 类别名称="播放体验", 关键词集="播放,视频,音频,卡顿,缓冲,字幕",
                   优先级="1", 启用状态="已启用", status="已确认", 登记编号="CATE-S01",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="视频播放卡顿", 所属类别="播放体验", 匹配权重="1.0",
+        seed_row("keyword_lib", 关键词="视频播放卡顿", 所属类别="播放体验", 匹配权重="1.0",
                   status="已确认", 登记编号="KW01", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="音频断断续续", 所属类别="播放体验", 匹配权重="1.0",
+        seed_row("keyword_lib", 关键词="音频断断续续", 所属类别="播放体验", 匹配权重="1.0",
                   status="已确认", 登记编号="KW02", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="字幕不同步", 所属类别="播放体验", 匹配权重="1.0",
+        seed_row("keyword_lib", 关键词="字幕不同步", 所属类别="播放体验", 匹配权重="1.0",
                   status="已确认", 登记编号="KW03", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="视频缓冲", 所属类别="播放体验", 匹配权重="1.0",
+        seed_row("keyword_lib", 关键词="视频缓冲", 所属类别="播放体验", 匹配权重="1.0",
                   status="已确认", 登记编号="KW04", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.10", status="已确认",
+        seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.10", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="TH01",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.03", status="已确认",
+        seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.03", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="TH02",
                   负责人="t", 生效版本="v1", 备注说明="")
         svc = IntentPredictService()
@@ -73,16 +40,16 @@ class TestTFIDFClassification:
 
     def test_low_confidence_triggers_review(self, isolated_store):
         from app.services.intent_predict import IntentPredictService
-        _seed_row("category", 类别名称="播放体验", 关键词集="播放,视频", 启用状态="已启用",
+        seed_row("category", 类别名称="播放体验", 关键词集="播放,视频", 启用状态="已启用",
                   status="已确认", 优先级="1", 登记编号="C01", 负责人="t",
                   生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="视频播放", 所属类别="播放体验", status="已确认",
+        seed_row("keyword_lib", 关键词="视频播放", 所属类别="播放体验", status="已确认",
                   匹配权重="1.0", 登记编号="K01", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.80", status="已确认",
+        seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.80", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="T01",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.50", status="已确认",
+        seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.50", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="T02",
                   负责人="t", 生效版本="v1", 备注说明="")
         svc = IntentPredictService()
@@ -111,16 +78,16 @@ class TestInquiryService:
     def test_create_inquiry_auto_predicts(self, isolated_store):
         from app.services.inquiry import InquiryService
         from app.store import store
-        _seed_row("category", 类别名称="播放体验", 关键词集="播放,视频,卡顿", 启用状态="已启用",
+        seed_row("category", 类别名称="播放体验", 关键词集="播放,视频,卡顿", 启用状态="已启用",
                   status="已确认", 优先级="1", 登记编号="C02", 负责人="t",
                   生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="视频播放", 所属类别="播放体验", status="已确认",
+        seed_row("keyword_lib", 关键词="视频播放", 所属类别="播放体验", status="已确认",
                   匹配权重="2.0", 登记编号="K02", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.05", status="已确认",
+        seed_row("threshold", 参数名称="min_confidence", 当前阈值="0.05", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="T03",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.01", status="已确认",
+        seed_row("threshold", 参数名称="confidence_margin", 当前阈值="0.01", status="已确认",
                   生效时间="2026-11-29", 调整原因="test", 登记编号="T04",
                   负责人="t", 生效版本="v1", 备注说明="")
         svc = InquiryService()
@@ -140,7 +107,7 @@ class TestHumanReviewService:
     def test_submit_review_creates_label_data(self, isolated_store):
         from app.services.human_review import HumanReviewService
         from app.store import store
-        _seed_row("human_review", id=999, 原预测分类="播放体验", 人工判定="内容检索",
+        seed_row("human_review", id=999, 原预测分类="播放体验", 人工判定="内容检索",
                   修正原因="关键字不匹配", 复核人="tester", 登记编号="HUMA-0001",
                   负责人="tester", 生效版本="v1", 备注说明="",
                   status="草稿", pending=True, abnormal=False)
@@ -184,13 +151,13 @@ class TestKeywordLibService:
 
     def test_get_category_keywords(self, isolated_store):
         from app.services.keyword_lib import KeywordLibService
-        _seed_row("keyword_lib", 关键词="退款慢", 所属类别="支付退款", 匹配权重="1.0",
+        seed_row("keyword_lib", 关键词="退款慢", 所属类别="支付退款", 匹配权重="1.0",
                   status="已确认", 登记编号="K03", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="没收到退款", 所属类别="支付退款", 匹配权重="1.5",
+        seed_row("keyword_lib", 关键词="没收到退款", 所属类别="支付退款", 匹配权重="1.5",
                   status="已确认", 登记编号="K04", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
-        _seed_row("keyword_lib", 关键词="视频卡", 所属类别="播放体验", status="已确认",
+        seed_row("keyword_lib", 关键词="视频卡", 所属类别="播放体验", status="已确认",
                   匹配权重="1.0", 登记编号="K05", 添加日期="2026-11-29",
                   负责人="t", 生效版本="v1", 备注说明="")
         keywords = KeywordLibService().get_category_keywords("支付退款")
@@ -201,7 +168,7 @@ class TestSimilarCaseService:
 
     def test_find_similar_cases(self, isolated_store):
         from app.services.similar_case import SimilarCaseService
-        _seed_row("inquiry", id=100, 用户编号="U100", 咨询内容="视频播放时出现卡顿和花屏",
+        seed_row("inquiry", id=100, 用户编号="U100", 咨询内容="视频播放时出现卡顿和花屏",
                   咨询渠道="在线客服", 登记时间="2026-11-29", 登记编号="INQU-0100",
                   负责人="t", 生效版本="v1", 备注说明="",
                   status="已确认", pending=False, abnormal=False)
@@ -236,7 +203,7 @@ class TestRoutingService:
 
     def test_route_to_agent(self, isolated_store):
         from app.services.routing import RoutingService
-        _seed_row("routing", id=1, 意图类别="播放体验", 目标坐席="张三", 转接条件="intent match",
+        seed_row("routing", id=1, 意图类别="播放体验", 目标坐席="张三", 转接条件="intent match",
                   优先级="10", 登记编号="ROUT-0001", 负责人="t", 生效版本="v1",
                   备注说明="", status="已确认", pending=False, abnormal=False)
         route = RoutingService().route_to_agent("播放体验")
@@ -361,7 +328,7 @@ class TestQualityService:
 
     def test_get_quality_stats(self, isolated_store):
         from app.services.quality import QualityService
-        _seed_row("quality", 被检咨询="IQ1", 质检标准="话术规范", 抽检评分="90", 整改意见="",
+        seed_row("quality", 被检咨询="IQ1", 质检标准="话术规范", 抽检评分="90", 整改意见="",
                   status="已确认", 登记编号="Q01", 负责人="t", 生效版本="v1", 备注说明="")
         stats = QualityService().get_quality_stats()
         assert "average" in stats
@@ -371,7 +338,7 @@ class TestKnowledgeService:
 
     def test_search_by_category(self, isolated_store):
         from app.services.knowledge import KnowledgeService
-        _seed_row("knowledge", 条目标题="视频FAQ", 所属分类="播放体验", 内容摘要="常见播放问题",
+        seed_row("knowledge", 条目标题="视频FAQ", 所属分类="播放体验", 内容摘要="常见播放问题",
                   更新日期="2026-11-29", status="已确认", 登记编号="K01",
                   负责人="t", 生效版本="v1", 备注说明="")
         results = KnowledgeService().search_by_category("播放体验")
@@ -379,7 +346,7 @@ class TestKnowledgeService:
 
     def test_fulltext_search(self, isolated_store):
         from app.services.knowledge import KnowledgeService
-        _seed_row("knowledge", 条目标题="退款流程", 所属分类="支付退款", 内容摘要="退款方法",
+        seed_row("knowledge", 条目标题="退款流程", 所属分类="支付退款", 内容摘要="退款方法",
                   更新日期="2026-11-29", status="已确认", 登记编号="K02",
                   负责人="t", 生效版本="v1", 备注说明="")
         svc = KnowledgeService()
@@ -404,7 +371,7 @@ class TestLabelToolService:
 
     def test_get_training_dataset(self, isolated_store):
         from app.services.label_tool import LabelToolService
-        _seed_row("label_tool", 原始文本="登录无验证码", 标注类别="账户登录", 标注人员="tester",
+        seed_row("label_tool", 原始文本="登录无验证码", 标注类别="账户登录", 标注人员="tester",
                   标注日期="2026-11-29", status="已确认", 登记编号="L01",
                   负责人="t", 生效版本="v1", 备注说明="")
         dataset = LabelToolService().get_training_dataset()

@@ -251,3 +251,94 @@ h2 {
     max-height: 90dvh;
   }
 }
+/* 阈值配置页：有效项与缺省项分开核对 */
+.threshold-panel {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 15px;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-head h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.panel-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 8px 0;
+}
+.config-groups {
+  display: grid;
+  gap: 14px;
+}
+.config-group h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.config-table {
+  font-size: 12px;
+}
+.config-table th,
+.config-table td {
+  padding: 7px 9px;
+}
+.empty-inline {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0;
+}
+.source-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.source-confirmed {
+  background: #dce9cc;
+  color: #163e32;
+}
+.source-default {
+  background: #fdf0d5;
+  color: #8a5a00;
+}
+.source-missing {
+  background: #f3d7d4;
+  color: #8a2418;
+}
+/* 分流判例回执 */
+.receipt-modal {
+  width: min(820px, 100%);
+}
+.receipt-modal h4 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+.receipt-summary {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 6px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.receipt-summary dt {
+  color: var(--muted);
+}
+.receipt-summary dd {
+  margin: 0;
+}
+.receipt-legacy {
+  background: #fdf0d5;
+  border: 1px solid #e7c98d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #8a5a00;
+}

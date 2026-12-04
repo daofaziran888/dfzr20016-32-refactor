@@ -234,10 +234,52 @@ def routing_table():
 
 @router_feature.get("/thresholds")
 def get_thresholds():
-    """获取当前有效阈值配置。"""
+    """获取当前有效阈值配置（既有接口：只含管理员已确认的有效项）。"""
     from app.services.threshold import ThresholdService
     svc = ThresholdService()
     return svc.get_all_thresholds()
+
+
+@router_feature.get("/thresholds/effective-config")
+def get_threshold_effective_config():
+    """配置页核对用：已确认项与模型缺省项分开返回。
+
+    已确认项带记录出处；缺省项标注 source=default，
+    不会被当成管理员确认过的记录。
+    """
+    from app.services.threshold import ThresholdService
+    svc = ThresholdService()
+    return svc.get_effective_config()
+
+
+@router_feature.get("/triage-receipt/{prediction_id}")
+def get_triage_receipt(prediction_id: int):
+    """分流判例回执：打开人工复核时核对该次预测实际用过的参数与默认值来源。
+
+    - basis 来自预测发生时冻结的快照，配置页之后刷新、阈值再发布都不改变它；
+    - current_config 独立读取此刻最新的有效配置，便于对照但不回写历史依据；
+    - linked_review 给出该预测自动转出的人工复核记录。
+    """
+    from app.services.threshold import ThresholdService
+    from app.store import store
+    from app.threshold_settings import ThresholdSnapshot
+
+    prediction = store.find("intent_predict", prediction_id)
+    if prediction is None:
+        raise HTTPException(404, f"预测结果 {prediction_id} 不存在")
+
+    basis = ThresholdSnapshot.from_dict(prediction.get("阈值依据"))
+    linked_reviews = [
+        row for row in store.rows("human_review")
+        if row.get("关联预测ID") == prediction_id
+    ]
+    return {
+        "prediction": prediction,
+        "basis": basis.to_dict() if basis is not None else None,
+        "basis_legacy": basis is None,
+        "linked_review": linked_reviews[-1] if linked_reviews else None,
+        "current_config": ThresholdService().get_effective_config(),
+    }
 
 
 @router_feature.get("/escalation-check")

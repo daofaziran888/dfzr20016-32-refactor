@@ -56,6 +56,8 @@ class InquiryService(BaseModuleService):
         pred_text = result.get("预测分类", "未分类")
         pred_score = result.get("置信度分数", 0)
         needs_review = result.get("需人工复核", False)
+        # 保留本次判断实际使用的参数快照（含出处），配置页之后刷新不影响已办咨询的依据。
+        threshold_basis = result.get("阈值依据")
 
         # 创建意图预测记录
         with store.edit("intent_predict"):
@@ -73,6 +75,7 @@ class InquiryService(BaseModuleService):
                 "生效版本": "v1.0",
                 "备注说明": f"自动触发预测 咨询INQU-{inquiry['id']:04d}"
                 + (" | 需人工复核" if needs_review else ""),
+                "阈值依据": threshold_basis,
                 "status": "草稿",
                 "pending": True,
                 "abnormal": needs_review,
@@ -89,6 +92,7 @@ class InquiryService(BaseModuleService):
                     "人工判定": "",
                     "修正原因": "低置信度自动转复核",
                     "复核人": "",
+                    "关联预测ID": pred_id,
                     "登记编号": f"HUMA-{rev_id:04d}",
                     "负责人": inquiry.get("负责人", ""),
                     "生效版本": "v1.0",

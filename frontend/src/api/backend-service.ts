@@ -1,6 +1,13 @@
-import { request } from './client'
+import { request, fetchJson } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type {
+  ActionResult,
+  EffectiveThresholdConfig,
+  EntryRow,
+  OverviewResult,
+  PageResult,
+  TriageReceipt,
+} from '@/data/types'
 
 export { moduleMeta }
 
@@ -67,4 +74,14 @@ export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
   return await response.json()
+}
+
+/** 配置页核对用：已确认项、模型缺省项、未配置项分开读取。 */
+export async function loadEffectiveThresholdConfig(): Promise<EffectiveThresholdConfig> {
+  return fetchJson<EffectiveThresholdConfig>('/api/feature/thresholds/effective-config')
+}
+
+/** 分流判例回执：某次预测实际使用的参数出处与当前最新有效配置。 */
+export async function loadTriageReceipt(predictionId: number): Promise<TriageReceipt> {
+  return fetchJson<TriageReceipt>(`/api/feature/triage-receipt/${predictionId}`)
 }

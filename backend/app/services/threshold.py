@@ -6,6 +6,7 @@ from typing import Any
 
 from app.services.base import BaseModuleService
 from app.store import store
+from app.threshold_settings import effective_config, resolve_param
 
 
 class ThresholdService(BaseModuleService):
@@ -76,20 +77,31 @@ class ThresholdService(BaseModuleService):
         return entry, f"{self.ENTITY}已{action}"
 
     def get_effective_threshold(self, param_name: str) -> float | None:
-        """获取当前已确认参数的有效阈值值。"""
-        for row in store.rows(self.MODULE):
-            if row.get("参数名称") == param_name and row.get("status") == "已确认":
-                try:
-                    return float(row.get("当前阈值", 0))
-                except (ValueError, TypeError):
-                    return None
+        """获取当前已确认参数的有效阈值值；无有效已确认记录时返回 None。
+
+        与意图预测共用 threshold_settings 的读法：显式确认为 0 仍返回 0，
+        只有缺项（无已确认记录或数值无法解析）才返回 None。
+        """
+        resolved = resolve_param(param_name)
+        if resolved.source == "confirmed":
+            return resolved.value
         return None
 
     def get_all_thresholds(self) -> dict[str, Any]:
-        """获取所有当前有效的参数阈值。"""
-        thresholds: dict[str, Any] = {}
-        for param in self.VALID_PARAMS:
-            value = self.get_effective_threshold(param)
-            if value is not None:
-                thresholds[param] = value
-        return thresholds
+        """获取所有当前有效的参数阈值（既有配置接口，只展示有效项）。
+
+        保持原行为：只返回已确认且数值有效的参数，默认值不会混进来，
+        因此配置页不会把模型缺省值当成管理员确认过的记录。
+        """
+        return {
+            item["name"]: item["value"]
+            for item in effective_config(self.VALID_PARAMS)["confirmed"]
+        }
+
+    def get_effective_config(self) -> dict[str, Any]:
+        """配置页核对用：已确认项、缺省项、未配置项分开返回。
+
+        已确认项带记录出处（登记编号、生效时间、生效版本）；
+        缺省项明确标注 source=default，仅用于判停，不冒充确认记录。
+        """
+        return effective_config(self.VALID_PARAMS)

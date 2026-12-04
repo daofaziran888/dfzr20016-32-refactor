@@ -76,6 +76,19 @@ npm run dev
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
 
+## 阈值参数读法与分流判例回执
+
+阈值配置页与意图预测共用 `app/threshold_settings.py` 解析有效参数，两处不再各写一遍：
+
+- 只有状态为「已确认」且数值可解析的记录算有效项；显式确认为 `0` 的分差仍是有效项，零值不会变成缺项。
+- 已确认项与模型缺省值分开表达：`GET /api/feature/thresholds` 维持原行为只返回有效确认项；
+  `GET /api/feature/thresholds/effective-config` 额外返回 `confirmed / defaults / unconfigured` 三组，
+  缺省值标注 `source=default`，不会被当成管理员确认过的记录。
+- 每次预测开始时抓取一份只读 `ThresholdSnapshot`（含数值与出处记录），随预测结果存入 `阈值依据` 字段。
+  之后配置页刷新、阈值再发布都不改变已办完咨询的分流依据。
+- `GET /api/feature/triage-receipt/{prediction_id}` 返回该次预测冻结的判停依据、关联的人工复核记录，
+  以及此刻最新的有效配置；两份读法相互独立，可在人工复核时对照核对。留痕上线前的旧记录返回 `basis_legacy=true`。
+
 ## 工作台使用
 
 分类器在本机用带标签的反馈样本构建 TF-IDF 向量，按余弦相似度寻找邻近样本。样本不足或类别分数接近时转人工复核，复核记录会进入后续预测。无需模型密钥。
